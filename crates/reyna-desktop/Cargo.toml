@@ -1,0 +1,10 @@
+[package]
+name="reyna-desktop"
+version="0.1.0"
+edition="2021"
+[[bin]]
+name="reyna-overlay"
+path="src/main.rs"
+[dependencies]
+reyna-core.workspace=true
+windows-sys.workspace=true

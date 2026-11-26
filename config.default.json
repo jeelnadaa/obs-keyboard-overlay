@@ -1,0 +1,33 @@
+{
+  "bindings": {},
+  "layout": "gaming",
+  "mouse_mode": "spring",
+  "sensitivity": 0.35,
+  "rgb": "empress",
+  "color": "#ad66ff",
+  "brightness": 80,
+  "speed": 1,
+  "glow_radius": 4,
+  "show_cps": true,
+  "show_kps": true,
+  "show_labels": true,
+  "callouts": true,
+  "empress": true,
+  "soul_orb": true,
+  "threshold": 8,
+  "peak_reset_seconds": 0,
+  "ability_keys": [
+    "Q",
+    "E",
+    "C",
+    "X"
+  ],
+  "character_scale": 1,
+  "theme": "reyna-chibi",
+  "fps": 60,
+  "opacity": 100,
+  "width": 512,
+  "x": 40,
+  "y": 60,
+  "hide_fullscreen": false
+}
