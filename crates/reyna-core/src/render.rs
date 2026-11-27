@@ -862,7 +862,7 @@ impl Renderer {
         }
         let a = &self.art;
         let p = &mut self.frame;
-        p.data_mut().copy_from_slice(self.base.data());
+        p.fill(Color::TRANSPARENT);
         let rates = s.rates(now, c.peak_reset_seconds);
         let total = rates[0] + rates[1];
         let empress = c.empress && total >= c.threshold.max(1);
@@ -963,7 +963,6 @@ impl Renderer {
         } else {
             0.
         };
-        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
         let left_wrist = Point::from_xy(left.0 + dx + hand_w * 0.79, left.1 + dy + hand_h * 0.10);
         let right_wrist = Point::from_xy(mx - 19. + thumb + 13., my - 26.);
         for (side, wrist) in [(-1., left_wrist), (1., right_wrist)] {
@@ -1045,6 +1044,29 @@ impl Renderer {
             _ => "reyna_hand_right",
         };
         blit(p, &a.sprites[hand], mx - 19. + thumb, my - 30., 39., 51.);
+        if c.soul_orb && orb > 0. {
+            for (r, alpha) in [(13., 40), (8., 115), (4., 245)] {
+                disk(
+                    p,
+                    left.0 + 18.,
+                    left.1 - 19.,
+                    r * orb,
+                    accent(&c.theme, [225, 116, 255], [126, 228, 252]),
+                    alpha,
+                )
+            }
+        }
+        // Composite the complete desk silhouette over the character, including
+        // its rear lip and the mousepad. The mouse and input feedback sit on top.
+        p.draw_pixmap(
+            0,
+            0,
+            self.base.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
         for (i, x) in [(0, -8.), (1, 8.), (3, -18.), (4, -17.)] {
             if pressed(i) {
                 disk(
@@ -1071,30 +1093,6 @@ impl Renderer {
                     1.2,
                 )
             }
-        }
-        if c.soul_orb && orb > 0. {
-            for (r, alpha) in [(13., 40), (8., 115), (4., 245)] {
-                disk(
-                    p,
-                    left.0 + 18.,
-                    left.1 - 19.,
-                    r * orb,
-                    accent(&c.theme, [225, 116, 255], [126, 228, 252]),
-                    alpha,
-                )
-            }
-        }
-        // The keyboard side of the desk is opaque here. Restore its cached surface
-        // over the avatar, including the spaces between caps, then light active keys.
-        let density = scene_scale(p);
-        let stride = p.width() as usize * 4;
-        let left_edge = (10. * density).round() as usize * 4;
-        let right_edge = ((w - 204.) * density).round() as usize * 4;
-        let top = (162. * density).round() as usize;
-        let bottom = (313. * density).round() as usize;
-        for y in top..bottom {
-            let row = y * stride + left_edge..y * stride + right_edge;
-            p.data_mut()[row.clone()].copy_from_slice(&self.base.data()[row]);
         }
         for k in &self.layout {
             let recent = s.released.get(&k.bound).copied();
@@ -1276,6 +1274,35 @@ mod tests {
         assert_eq!(bound(&c, "gaming", 30), 36);
         assert_eq!(bound(&c, "full", 30), 30);
     }
+    #[test]
+    fn full_desk_edge_occludes_every_agent() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        for theme in ["reyna-chibi", "jett-chibi", "chamber-chibi", "omen-chibi"] {
+            let mut config = Config {
+                theme: theme.into(),
+                ..Config::default()
+            };
+            let mut renderer = Renderer::new(root.clone(), &config).unwrap();
+            for layout in ["gaming", "full", "tkl", "65"] {
+                config.layout = layout.into();
+                let mut input = Input::default();
+                renderer.draw(&config, &mut input, [0.5; 2]);
+                for y in 158..171 {
+                    for x in 0..renderer.frame.width() {
+                        let surface = renderer.base.pixel(x, y).unwrap();
+                        if surface.alpha() == 255 {
+                            assert_eq!(
+                                renderer.frame.pixel(x, y),
+                                Some(surface),
+                                "{theme} {layout} ({x},{y})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn physical_layouts_have_unique_scancodes_and_no_overlaps() {
         for (layout, count) in [("gaming", 18), ("full", 104), ("tkl", 87), ("65", 68)] {
