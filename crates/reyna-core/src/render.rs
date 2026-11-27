@@ -223,14 +223,24 @@ fn arm_segment(p: &mut Pixmap, start: Point, end: Point, r0: f32, r1: f32, color
     disk(p, end.x, end.y, r1, color, 255);
 }
 
-fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32, theme: &str) {
+fn draw_arm(
+    p: &mut Pixmap,
+    shoulder: Point,
+    wrist: Point,
+    side: f32,
+    scale: f32,
+    theme: &str,
+    foreground: bool,
+) {
     let reach = wrist - shoulder;
     let bend = (reach.length() * 0.27).min(27. * scale);
     let outward = scaled(
         Point::from_xy(reach.y, -reach.x),
         side * bend / reach.length().max(1.),
     );
-    let elbow = shoulder + scaled(reach, 0.51) + outward;
+    let mut elbow = shoulder + scaled(reach, 0.51) + outward;
+    // Bend over the rear lip so the two visible sections meet even on a deep reach.
+    elbow.y = elbow.y.min(158. - 2. * scale);
     let forearm = wrist - elbow;
     let cuff = elbow + scaled(forearm, 0.22);
     let (outline, skin, light, glove, seam) = match theme {
@@ -269,48 +279,52 @@ fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32
     } else {
         (9., 6.8, 7.5, 5.3)
     };
-    for (a, b, r0, r1) in [
-        (shoulder, elbow, upper, joint),
-        (elbow, wrist, joint, hand - 0.5),
-    ] {
-        arm_segment(p, a, b, r0 * scale, r1 * scale, outline);
-        arm_segment(p, a, b, (r0 - 1.1) * scale, (r1 - 1.) * scale, skin);
-    }
+    let (a, b, r0, r1) = if foreground {
+        (elbow, wrist, joint, hand - 0.5)
+    } else {
+        (shoulder, elbow, upper, joint)
+    };
+    arm_segment(p, a, b, r0 * scale, r1 * scale, outline);
+    arm_segment(p, a, b, (r0 - 1.1) * scale, (r1 - 1.) * scale, skin);
     let lit = scaled(Point::from_xy(-1., -2.), scale);
-    arm_segment(
-        p,
-        shoulder + lit,
-        elbow + lit,
-        4.4 * scale,
-        2.8 * scale,
-        light,
-    );
-    arm_segment(p, cuff, wrist, bracer * scale, hand * scale, outline);
-    arm_segment(
-        p,
-        cuff,
-        wrist,
-        (bracer - 1.2) * scale,
-        (hand - 1.) * scale,
-        glove,
-    );
-    arm_segment(
-        p,
-        cuff + lit,
-        elbow + scaled(forearm, 0.70) + lit,
-        2.1 * scale,
-        0.7 * scale,
-        seam,
-    );
+    if foreground {
+        arm_segment(p, cuff, wrist, bracer * scale, hand * scale, outline);
+        arm_segment(
+            p,
+            cuff,
+            wrist,
+            (bracer - 1.2) * scale,
+            (hand - 1.) * scale,
+            glove,
+        );
+        arm_segment(
+            p,
+            cuff + lit,
+            elbow + scaled(forearm, 0.70) + lit,
+            2.1 * scale,
+            0.7 * scale,
+            seam,
+        );
+    } else {
+        arm_segment(
+            p,
+            shoulder + lit,
+            elbow + lit,
+            4.4 * scale,
+            2.8 * scale,
+            light,
+        );
+    }
     if armored {
         // Slanted lamellae follow each bone as the elbow bends.
-        for (start, bone, t, radius) in [
+        let bands = [
             (shoulder, elbow - shoulder, 0.35, 12.8),
             (shoulder, elbow - shoulder, 0.58, 11.8),
             (elbow, forearm, 0.34, 10.4),
             (elbow, forearm, 0.55, 9.0),
             (elbow, forearm, 0.75, 7.8),
-        ] {
+        ];
+        for &(start, bone, t, radius) in if foreground { &bands[2..] } else { &bands[..2] } {
             let tangent = scaled(bone, 1. / bone.length().max(1.));
             let normal = Point::from_xy(-tangent.y, tangent.x);
             let center = start + scaled(bone, t);
@@ -965,16 +979,20 @@ impl Renderer {
         };
         let left_wrist = Point::from_xy(left.0 + dx + hand_w * 0.79, left.1 + dy + hand_h * 0.10);
         let right_wrist = Point::from_xy(mx - 19. + thumb + 13., my - 26.);
-        for (side, wrist) in [(-1., left_wrist), (1., right_wrist)] {
-            draw_arm(
-                p,
-                Point::from_xy(cx + side * 34. * scale, cy - 45. * scale),
-                wrist,
-                side,
-                scale,
-                &self.theme,
-            );
-        }
+        let arms = |p: &mut Pixmap, foreground| {
+            for (side, wrist) in [(-1., left_wrist), (1., right_wrist)] {
+                draw_arm(
+                    p,
+                    Point::from_xy(cx + side * 34. * scale, cy - 45. * scale),
+                    wrist,
+                    side,
+                    scale,
+                    &self.theme,
+                    foreground,
+                );
+            }
+        };
+        arms(p, false);
         blit(
             p,
             &a.sprites["reyna_body"],
@@ -1029,33 +1047,6 @@ impl Renderer {
                 None,
             );
         }
-        blit(
-            p,
-            &a.sprites["reyna_hand_left"],
-            left.0 + dx + hand_w,
-            left.1 + dy,
-            -hand_w,
-            hand_h,
-        );
-        let hand = match (pressed(0), pressed(1)) {
-            (true, true) => "reyna_hand_right_both",
-            (true, false) => "reyna_hand_right_lmb",
-            (false, true) => "reyna_hand_right_rmb",
-            _ => "reyna_hand_right",
-        };
-        blit(p, &a.sprites[hand], mx - 19. + thumb, my - 30., 39., 51.);
-        if c.soul_orb && orb > 0. {
-            for (r, alpha) in [(13., 40), (8., 115), (4., 245)] {
-                disk(
-                    p,
-                    left.0 + 18.,
-                    left.1 - 19.,
-                    r * orb,
-                    accent(&c.theme, [225, 116, 255], [126, 228, 252]),
-                    alpha,
-                )
-            }
-        }
         // Composite the complete desk silhouette over the character, including
         // its rear lip and the mousepad. The mouse and input feedback sit on top.
         p.draw_pixmap(
@@ -1066,34 +1057,6 @@ impl Renderer {
             Transform::identity(),
             None,
         );
-        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
-        for (i, x) in [(0, -8.), (1, 8.), (3, -18.), (4, -17.)] {
-            if pressed(i) {
-                disk(
-                    p,
-                    mx + x,
-                    my + if i == 4 { 3. } else { 13. },
-                    3.,
-                    accent(&c.theme, [255, 115, 250], [128, 241, 255]),
-                    230,
-                )
-            }
-        }
-        if pressed(2) {
-            rect(p, mx - 2., my + 21., 4., 7., [104, 255, 239], 245)
-        }
-        if let Some((direction, at)) = s.wheel {
-            if age(Some(at)) < 0.22 {
-                label(
-                    p,
-                    a,
-                    if direction > 0 { "↑" } else { "↓" },
-                    mx,
-                    my - 32.,
-                    1.2,
-                )
-            }
-        }
         for k in &self.layout {
             let recent = s.released.get(&k.bound).copied();
             let level = if s.held.contains_key(&k.bound) {
@@ -1141,6 +1104,62 @@ impl Renderer {
             }
             for x in [w - 198., w - 14.] {
                 strip(p, x, 181., 1.5, 114., 0.7);
+            }
+        }
+        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
+        arms(p, true);
+        blit(
+            p,
+            &a.sprites["reyna_hand_left"],
+            left.0 + dx + hand_w,
+            left.1 + dy,
+            -hand_w,
+            hand_h,
+        );
+        let hand = match (pressed(0), pressed(1)) {
+            (true, true) => "reyna_hand_right_both",
+            (true, false) => "reyna_hand_right_lmb",
+            (false, true) => "reyna_hand_right_rmb",
+            _ => "reyna_hand_right",
+        };
+        blit(p, &a.sprites[hand], mx - 19. + thumb, my - 30., 39., 51.);
+        if c.soul_orb && orb > 0. {
+            for (r, alpha) in [(13., 40), (8., 115), (4., 245)] {
+                disk(
+                    p,
+                    left.0 + 18.,
+                    left.1 - 19.,
+                    r * orb,
+                    accent(&c.theme, [225, 116, 255], [126, 228, 252]),
+                    alpha,
+                )
+            }
+        }
+        for (i, x) in [(0, -8.), (1, 8.), (3, -18.), (4, -17.)] {
+            if pressed(i) {
+                disk(
+                    p,
+                    mx + x,
+                    my + if i == 4 { 3. } else { 13. },
+                    3.,
+                    accent(&c.theme, [255, 115, 250], [128, 241, 255]),
+                    230,
+                )
+            }
+        }
+        if pressed(2) {
+            rect(p, mx - 2., my + 21., 4., 7., [104, 255, 239], 245)
+        }
+        if let Some((direction, at)) = s.wheel {
+            if age(Some(at)) < 0.22 {
+                label(
+                    p,
+                    a,
+                    if direction > 0 { "↑" } else { "↓" },
+                    mx,
+                    my - 32.,
+                    1.2,
+                )
             }
         }
         if self.sample.elapsed().as_secs_f32() >= 0.125 {
@@ -1275,7 +1294,7 @@ mod tests {
         assert_eq!(bound(&c, "full", 30), 30);
     }
     #[test]
-    fn full_desk_edge_occludes_every_agent() {
+    fn desk_hides_waist_but_hands_reach_over_it_for_every_agent() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
         for theme in ["reyna-chibi", "jett-chibi", "chamber-chibi", "omen-chibi"] {
             let mut config = Config {
@@ -1286,9 +1305,15 @@ mod tests {
             for layout in ["gaming", "full", "tkl", "65"] {
                 config.layout = layout.into();
                 let mut input = Input::default();
+                renderer.left = (Renderer::width(&config) as f32 - 277., 170.);
                 renderer.draw(&config, &mut input, [0.5; 2]);
+                let width = renderer.frame.width();
+                let mx = width as f32 - 100.;
+                let cx = ((renderer.left.0 + mx) * 0.5 + 9.)
+                    .clamp(width as f32 * 0.38, width as f32 - 96.) as u32;
+                // The waist must disappear behind the desk between the two elbows.
                 for y in 158..171 {
-                    for x in 0..renderer.frame.width() {
+                    for x in cx - 6..cx + 6 {
                         let surface = renderer.base.pixel(x, y).unwrap();
                         if surface.alpha() == 255 {
                             assert_eq!(
@@ -1299,6 +1324,29 @@ mod tests {
                         }
                     }
                 }
+                let glove_pixels = |x: u32, y: u32, w: u32, h: u32| {
+                    (y..y + h)
+                        .flat_map(|y| (x..x + w).map(move |x| (x, y)))
+                        .filter(|&(x, y)| renderer.frame.pixel(x, y) != renderer.base.pixel(x, y))
+                        .count()
+                };
+                let left_x = (renderer.left.0 + if layout == "gaming" { 4. } else { -20. }) as u32;
+                assert!(
+                    glove_pixels(left_x, 163, 29, 8) > 8,
+                    "{theme} {layout} keyboard hand"
+                );
+                // A clicked index finger visibly changes the pose atop the mouse.
+                let finger = |r: &Renderer| {
+                    (210..245)
+                        .flat_map(|y| {
+                            ((mx as u32 - 19)..(mx as u32 + 20)).map(move |x| r.frame.pixel(x, y))
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let idle = finger(&renderer);
+                input.button(0, true, Instant::now());
+                renderer.draw(&config, &mut input, [0.5; 2]);
+                assert_ne!(idle, finger(&renderer), "{theme} {layout} mouse hand");
             }
         }
     }
