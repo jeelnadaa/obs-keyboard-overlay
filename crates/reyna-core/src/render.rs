@@ -263,7 +263,16 @@ fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32
             [182, 116, 193],
         ),
     };
-    for (a, b, r0, r1) in [(shoulder, elbow, 9., 6.8), (elbow, wrist, 6.8, 4.8)] {
+    let armored = theme == "omen-chibi";
+    let (upper, joint, bracer, hand) = if armored {
+        (15., 10.5, 12., 6.8)
+    } else {
+        (9., 6.8, 7.5, 5.3)
+    };
+    for (a, b, r0, r1) in [
+        (shoulder, elbow, upper, joint),
+        (elbow, wrist, joint, hand - 0.5),
+    ] {
         arm_segment(p, a, b, r0 * scale, r1 * scale, outline);
         arm_segment(p, a, b, (r0 - 1.1) * scale, (r1 - 1.) * scale, skin);
     }
@@ -276,8 +285,15 @@ fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32
         2.8 * scale,
         light,
     );
-    arm_segment(p, cuff, wrist, 7.5 * scale, 5.3 * scale, outline);
-    arm_segment(p, cuff, wrist, 6.3 * scale, 4.3 * scale, glove);
+    arm_segment(p, cuff, wrist, bracer * scale, hand * scale, outline);
+    arm_segment(
+        p,
+        cuff,
+        wrist,
+        (bracer - 1.2) * scale,
+        (hand - 1.) * scale,
+        glove,
+    );
     arm_segment(
         p,
         cuff + lit,
@@ -286,6 +302,32 @@ fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32
         0.7 * scale,
         seam,
     );
+    if armored {
+        // Slanted lamellae follow each bone as the elbow bends.
+        for (start, bone, t, radius) in [
+            (shoulder, elbow - shoulder, 0.35, 12.8),
+            (shoulder, elbow - shoulder, 0.58, 11.8),
+            (elbow, forearm, 0.34, 10.4),
+            (elbow, forearm, 0.55, 9.0),
+            (elbow, forearm, 0.75, 7.8),
+        ] {
+            let tangent = scaled(bone, 1. / bone.length().max(1.));
+            let normal = Point::from_xy(-tangent.y, tangent.x);
+            let center = start + scaled(bone, t);
+            let edge = scaled(normal, radius * scale) + scaled(tangent, side * 3. * scale);
+            let a = center - edge;
+            let b = center + edge;
+            let rim = scaled(tangent, 2.4 * scale);
+            line(p, (a.x, a.y), (b.x, b.y), 4. * scale, outline);
+            line(
+                p,
+                (a.x + rim.x, a.y + rim.y),
+                (b.x + rim.x, b.y + rim.y),
+                2.4 * scale,
+                light,
+            );
+        }
+    }
 }
 
 fn blit(p: &mut Pixmap, img: &Pixmap, x: f32, y: f32, w: f32, h: f32) {
@@ -857,15 +899,6 @@ impl Renderer {
                     movement.2 += 1;
                 }
             }
-            let recent = s.released.get(&k.bound).copied();
-            let level = if s.held.contains_key(&k.bound) {
-                1.
-            } else {
-                (1. - age(recent) / 0.12).clamp(0., 0.99)
-            };
-            if level > 0. {
-                cap(p, a, k, c, level)
-            }
             if let Some((id, at)) = s.last_key {
                 if id == k.bound {
                     let elapsed = age(Some(at));
@@ -895,44 +928,6 @@ impl Renderer {
             let d = (x - impact.0).abs();
             ((1. - (d - impact.1 * 700.).abs() / 130.).max(0.) * (1. - impact.1).max(0.)).min(1.)
         };
-        // Sample one continuous lighting gradient for all three desk zones.
-        let stops = (0..=24)
-            .map(|i| {
-                let u = i as f32 / 24.;
-                let x = u * w;
-                let [r, g, b] = rgb(c, t, x / 120., ripple(x));
-                GradientStop::new(u, Color::from_rgba8(r, g, b, 255))
-            })
-            .collect();
-        if let Some(shader) = LinearGradient::new(
-            Point::from_xy(0., 0.),
-            Point::from_xy(w, 0.),
-            stops,
-            SpreadMode::Pad,
-            Transform::identity(),
-        ) {
-            let strip = |p: &mut Pixmap, x, y, width, height, alpha| {
-                let mut brush = Paint {
-                    shader: shader.clone(),
-                    ..Default::default()
-                };
-                brush.shader.apply_opacity(alpha);
-                if let Some(r) = Rect::from_xywh(x, y, width, height) {
-                    p.fill_rect(r, &brush, scene_transform(p), None)
-                }
-            };
-            let glow = c.glow_radius.clamp(0., 12.);
-            strip(p, 8., 314., w - 16., 2., 1.);
-            strip(p, 8., 313. - glow / 2., w - 16., glow, 0.18);
-            strip(p, 12., 308., w - 219., 2., 0.55);
-            strip(p, 12., 308. - glow / 2., w - 219., glow, 0.12);
-            for y in [172., 304.] {
-                strip(p, w - 190., y, 168., 1.5, 0.7);
-            }
-            for x in [w - 198., w - 14.] {
-                strip(p, x, 181., 1.5, 114., 0.7);
-            }
-        }
         let left = (
             self.left.0,
             self.left.1 + (1. - age(s.last_key.map(|v| v.1)) / 0.10).max(0.) * 4.,
@@ -1087,6 +1082,67 @@ impl Renderer {
                     accent(&c.theme, [225, 116, 255], [126, 228, 252]),
                     alpha,
                 )
+            }
+        }
+        // The keyboard side of the desk is opaque here. Restore its cached surface
+        // over the avatar, including the spaces between caps, then light active keys.
+        let density = scene_scale(p);
+        let stride = p.width() as usize * 4;
+        let left_edge = (10. * density).round() as usize * 4;
+        let right_edge = ((w - 204.) * density).round() as usize * 4;
+        let top = (162. * density).round() as usize;
+        let bottom = (313. * density).round() as usize;
+        for y in top..bottom {
+            let row = y * stride + left_edge..y * stride + right_edge;
+            p.data_mut()[row.clone()].copy_from_slice(&self.base.data()[row]);
+        }
+        for k in &self.layout {
+            let recent = s.released.get(&k.bound).copied();
+            let level = if s.held.contains_key(&k.bound) {
+                1.
+            } else {
+                (1. - age(recent) / 0.12).clamp(0., 0.99)
+            };
+            if level > 0. {
+                cap(p, a, k, c, level)
+            }
+        }
+        // Sample one continuous lighting gradient for all three desk zones.
+        let stops = (0..=24)
+            .map(|i| {
+                let u = i as f32 / 24.;
+                let x = u * w;
+                let [r, g, b] = rgb(c, t, x / 120., ripple(x));
+                GradientStop::new(u, Color::from_rgba8(r, g, b, 255))
+            })
+            .collect();
+        if let Some(shader) = LinearGradient::new(
+            Point::from_xy(0., 0.),
+            Point::from_xy(w, 0.),
+            stops,
+            SpreadMode::Pad,
+            Transform::identity(),
+        ) {
+            let strip = |p: &mut Pixmap, x, y, width, height, alpha| {
+                let mut brush = Paint {
+                    shader: shader.clone(),
+                    ..Default::default()
+                };
+                brush.shader.apply_opacity(alpha);
+                if let Some(r) = Rect::from_xywh(x, y, width, height) {
+                    p.fill_rect(r, &brush, scene_transform(p), None)
+                }
+            };
+            let glow = c.glow_radius.clamp(0., 12.);
+            strip(p, 8., 314., w - 16., 2., 1.);
+            strip(p, 8., 313. - glow / 2., w - 16., glow, 0.18);
+            strip(p, 12., 308., w - 219., 2., 0.55);
+            strip(p, 12., 308. - glow / 2., w - 219., glow, 0.12);
+            for y in [172., 304.] {
+                strip(p, w - 190., y, 168., 1.5, 0.7);
+            }
+            for x in [w - 198., w - 14.] {
+                strip(p, x, 181., 1.5, 114., 0.7);
             }
         }
         if self.sample.elapsed().as_secs_f32() >= 0.125 {
