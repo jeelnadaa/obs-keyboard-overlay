@@ -2,7 +2,12 @@ use reyna_core::{input::Input, *};
 use std::{path::PathBuf, time::Instant};
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets");
-    let config = Config::default();
+    let config = Config {
+        theme: std::env::args()
+            .nth(2)
+            .unwrap_or_else(|| "reyna-chibi".into()),
+        ..Config::default()
+    };
     let mut renderer = Renderer::new(root, &config).unwrap();
     renderer.set_output_width(1024);
     let mut input = Input::default();

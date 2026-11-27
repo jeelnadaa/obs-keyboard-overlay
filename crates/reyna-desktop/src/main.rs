@@ -7,7 +7,7 @@ fn main() {
             windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxW(
                 std::ptr::null_mut(),
                 msg.as_ptr(),
-                windows_sys::w!("Chibi Reyna Overlay"),
+                windows_sys::w!("Chibi Agent Overlay"),
                 0x10,
             );
         }

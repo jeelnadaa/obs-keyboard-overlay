@@ -1,4 +1,4 @@
-# Chibi Reyna Overlay
+# Chibi Agent Overlay
 
 A native Windows x64 keyboard and mouse overlay with a standalone desktop host and an OBS Studio 33 source. Both use the same layered character art, keyboard layout, input state and renderer.
 
@@ -8,7 +8,11 @@ Extract the entire desktop zip and start **reyna-overlay.exe**. Right-click its 
 
 **Gaming essentials** is the default for new profiles. It shows the left side of a staggered ANSI keyboard from Tab through R, Caps through F, Shift through C, and the left modifiers through Space. Pale lilac WASD caps mark movement and plum caps mark ability bindings. Use **Keyboard layout** in the tray menu or OBS Source Properties to choose Gaming essentials, Full 100%, TKL or 65%. In OBS, drag the source in the scene preview and click its padlock in Sources to lock its position.
 
-For OBS, close Studio and extract the plugin zip into its install directory, merging the `obs-plugins` and `data` folders. Restart Studio, choose **Sources → + → Chibi Reyna Overlay**, then configure Source Properties. In Source Properties, **Show overlay on** selects **Stream only** (default), **My monitor only**, or **My monitor and stream**. The stream destination is the OBS scene, including its preview, recordings and live output. The monitor destination draws a topmost window over borderless gameplay while the source is visible. Click its tray icon to unlock or lock it. OBS hosts both destinations in-process. The monitor window requests Windows capture exclusion to avoid a second copy in supported screen captures. Capture hardware and capture methods that bypass Windows exclusion can still see what is on the monitor. Desktop mode uses a compositor-managed layered window. True exclusive fullscreen can bypass the Windows compositor.
+For OBS, close Studio and extract the plugin zip into its install directory, merging the `obs-plugins` and `data` folders. Restart Studio, choose **Sources → + → Chibi Agent Overlay**, then configure Source Properties. In Source Properties, **Show overlay on** selects **Stream only** (default), **My monitor only**, or **My monitor and stream**. The stream destination is the OBS scene, including its preview, recordings and live output. The monitor destination draws a topmost window over borderless gameplay while the source is visible. Click its tray icon to unlock or lock it. OBS hosts both destinations in-process. The monitor window requests Windows capture exclusion to avoid a second copy in supported screen captures. Capture hardware and capture methods that bypass Windows exclusion can still see what is on the monitor. Desktop mode uses a compositor-managed layered window. True exclusive fullscreen can bypass the Windows compositor.
+
+## Choose a character
+
+In the desktop tray menu, open **Character** and select **Reyna**, **Jett**, **Chamber**, or **Omen**. In OBS, select the character in **Source Properties → Character**. An explicit OBS choice applies to that source and its monitor overlay. All four characters use the same bindings and size controls.
 
 ## Rebind a keycap
 

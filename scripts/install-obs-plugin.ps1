@@ -5,5 +5,5 @@ if (Get-Process obs64 -ErrorAction SilentlyContinue) { throw 'Close OBS Studio b
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'package-release.ps1')
 Copy-Item (Join-Path $root 'dist\obs\*') $ObsDirectory -Recurse -Force
-Write-Output 'Installed. In OBS Sources, choose + and then Chibi Reyna Overlay.'
+Write-Output 'Installed. In OBS Sources, choose + and then Chibi Agent Overlay.'
 

@@ -9,7 +9,7 @@ pub extern "C" fn obs_module_ver() -> u32 {
 }
 #[no_mangle]
 pub extern "C" fn obs_module_name() -> Str {
-    c"Chibi Reyna Overlay".as_ptr()
+    c"Chibi Agent Overlay".as_ptr()
 }
 #[no_mangle]
 pub extern "C" fn obs_module_load() -> bool {

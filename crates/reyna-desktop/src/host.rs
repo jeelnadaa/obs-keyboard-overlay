@@ -277,7 +277,15 @@ unsafe fn startup(set: Option<bool>) -> bool {
         null_mut(),
     ) == 0
 }
-unsafe fn menu(h: HWND, c: &Config, edit: bool) -> usize {
+unsafe fn character_menu(options: &[(String, String)], active: &str) -> HMENU {
+    let menu = CreatePopupMenu();
+    for (i, (id, name)) in options.iter().enumerate() {
+        let flags = MF_STRING | if active == id { MF_CHECKED } else { 0 };
+        AppendMenuW(menu, flags, 100 + i, wide(name).as_ptr());
+    }
+    menu
+}
+unsafe fn menu(h: HWND, c: &Config, edit: bool, characters: &[(String, String)]) -> usize {
     let m = CreatePopupMenu();
     let item = |m: HMENU, id: usize, s: &str, on: bool| {
         AppendMenuW(
@@ -297,6 +305,8 @@ unsafe fn menu(h: HWND, c: &Config, edit: bool) -> usize {
         },
         false,
     );
+    let agents = character_menu(characters, &c.theme);
+    AppendMenuW(m, MF_POPUP, agents as usize, wide("Character").as_ptr());
     let groups = [
         (
             "Keyboard layout",
@@ -309,7 +319,7 @@ unsafe fn menu(h: HWND, c: &Config, edit: bool) -> usize {
         (
             "RGB lighting",
             vec![
-                "Reyna Empress",
+                "Character lighting",
                 "Rainbow wave",
                 "Input reactive",
                 "Static color",
@@ -469,7 +479,7 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
     } else {
         wide("ReynaDesktopOverlay")
     };
-    let title = wide("Chibi Reyna Overlay");
+    let title = wide("Chibi Agent Overlay");
     let inst = GetModuleHandleW(null());
     let wc = WNDCLASSW {
         lpfnWndProc: Some(proc),
@@ -517,7 +527,7 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
     icon.uCallbackMessage = TRAY;
     icon.hIcon = LoadIconW(null_mut(), IDI_APPLICATION);
     let tip = if mirror.is_some() {
-        wide("Chibi Reyna (OBS) — click to move or lock")
+        wide("Chibi overlay (OBS) — click to move or lock")
     } else {
         title.clone()
     };
@@ -650,8 +660,13 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
                 if msg.message == LOCK && !edit {
                     continue;
                 }
+                let choices = if msg.message == MENU && mirror.is_none() {
+                    characters(&assets(base))
+                } else {
+                    Vec::new()
+                };
                 let n = if msg.message == MENU && mirror.is_none() {
-                    menu(h, &cfg.value, edit)
+                    menu(h, &cfg.value, edit, &choices)
                 } else {
                     1
                 };
@@ -711,6 +726,9 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
                         sliders(h, c, inst);
                         continue;
                     }
+                    n if n >= 100 && n - 100 < choices.len() => {
+                        c.theme = choices[n - 100].0.clone()
+                    }
                     10..=13 => {
                         let old = Renderer::width(c) as i32;
                         c.layout = ["gaming", "full", "tkl", "65"][n - 10].into();
@@ -747,4 +765,31 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
     DestroyWindow(h);
     UnregisterClassW(class.as_ptr(), inst);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn all_characters_are_selectable_in_the_native_tray() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let options = characters(&root);
+        for active in ["reyna-chibi", "jett-chibi", "chamber-chibi", "omen-chibi"] {
+            unsafe {
+                let menu = character_menu(&options, active);
+                for (idx, (id, name)) in options.iter().enumerate() {
+                    let mut buf = [0u16; 64];
+                    let n = GetMenuStringW(menu, idx as u32, buf.as_mut_ptr(), 64, MF_BYPOSITION);
+                    assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), *name);
+                    assert_eq!(GetMenuItemID(menu, idx as i32) as usize, 100 + idx);
+                    assert_eq!(
+                        GetMenuState(menu, idx as u32, MF_BYPOSITION) & MF_CHECKED != 0,
+                        id == active
+                    );
+                }
+                assert!(options.iter().any(|(id, _)| id == active));
+                DestroyMenu(menu);
+            }
+        }
+    }
 }

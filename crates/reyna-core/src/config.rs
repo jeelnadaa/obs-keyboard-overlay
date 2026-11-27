@@ -66,6 +66,36 @@ impl Default for Config {
         }
     }
 }
+pub(crate) fn sprite_prefix(id: &str) -> &str {
+    match id {
+        "chamber-chibi" => "chamber",
+        "omen-chibi" => "omen",
+        "jett-chibi" => "jett",
+        _ => "reyna",
+    }
+}
+pub fn characters(root: &Path) -> Vec<(String, String)> {
+    let mut options: Vec<_> = fs::read_dir(root.join("themes"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let id = entry.file_name().into_string().ok()?;
+            let title = match id.as_str() {
+                "reyna-chibi" => "Reyna",
+                "jett-chibi" => "Jett",
+                "chamber-chibi" => "Chamber",
+                "omen-chibi" => "Omen",
+                other => other,
+            }
+            .to_owned();
+            let body = format!("{}_body.png", sprite_prefix(&id));
+            entry.path().join(body).is_file().then_some((id, title))
+        })
+        .collect();
+    options.sort_by_key(|(id, title)| (id != "reyna-chibi", title.clone()));
+    options
+}
 pub fn assets(base: &Path) -> PathBuf {
     for p in [
         base.join("assets"),

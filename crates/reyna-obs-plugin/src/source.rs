@@ -108,7 +108,7 @@ unsafe fn values(s: Handle) -> Value {
     serde_json::from_slice(CStr::from_ptr(text).to_bytes()).unwrap_or(Value::Null)
 }
 unsafe extern "C" fn name(_: Handle) -> Str {
-    c"Chibi Reyna Overlay".as_ptr()
+    c"Chibi Agent Overlay".as_ptr()
 }
 unsafe extern "C" fn create(s: Handle, _: Handle) -> Handle {
     let p = base();
@@ -244,7 +244,7 @@ const SWITCHES: [(&str, &str); 4] = [
     ("show_cps", "CPS counter"),
     ("show_kps", "KPS counter"),
     ("show_labels", "Key labels"),
-    ("empress", "Empress effect"),
+    ("empress", "High-CPS character effect"),
 ];
 unsafe extern "C" fn properties(_: Handle) -> Handle {
     let p = obs_properties_create();
@@ -283,7 +283,7 @@ unsafe extern "C" fn properties(_: Handle) -> Handle {
         "rgb",
         "RGB lighting",
         &[
-            ("empress", "Reyna Empress"),
+            ("empress", "Character lighting"),
             ("rainbow", "Rainbow wave"),
             ("reactive", "Input reactive"),
             ("static", "Static color"),
@@ -308,20 +308,14 @@ unsafe extern "C" fn properties(_: Handle) -> Handle {
     for (k, title) in SWITCHES {
         obs_properties_add_bool(p, arg(k).as_ptr(), arg(title).as_ptr());
     }
-    let names: Vec<String> = std::fs::read_dir(assets(&base()).join("themes"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|e| e.path().join("reyna_body.png").is_file())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .collect();
+    let options = characters(&assets(&base()));
     list(
         p,
         "theme",
-        "Character theme",
-        &names
+        "Character",
+        &options
             .iter()
-            .map(|s| (s.as_str(), s.as_str()))
+            .map(|(id, name)| (id.as_str(), name.as_str()))
             .collect::<Vec<_>>(),
     );
     p

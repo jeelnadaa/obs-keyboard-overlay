@@ -51,7 +51,12 @@ impl Art {
             "reyna_hand_right_rmb",
             "reyna_hand_right_both",
         ] {
-            let file = dir.join(format!("{s}.png"));
+            let filename = s.replacen(
+                "reyna_",
+                &format!("{}_", crate::config::sprite_prefix(name)),
+                1,
+            );
+            let file = dir.join(format!("{filename}.png"));
             let img = Pixmap::load_png(&file).map_err(|e| format!("{}: {e}", file.display()))?;
             sprites.insert(s.into(), img);
         }
@@ -79,8 +84,13 @@ impl Art {
             "compact_lit",
             "compact_plate",
         ] {
-            let sheet = Pixmap::load_png(root.join("keyboard").join(format!("{name}.png")))
-                .map_err(|e| e.to_string())?;
+            let specific = dir.join("keyboard").join(format!("{name}.png"));
+            let path = if specific.is_file() {
+                specific
+            } else {
+                root.join("keyboard").join(format!("{name}.png"))
+            };
+            let sheet = Pixmap::load_png(path).map_err(|e| e.to_string())?;
             sprites.insert(name.to_owned(), sheet);
         }
         let labels: Vec<String> =
@@ -173,6 +183,111 @@ fn line(p: &mut Pixmap, a: (f32, f32), b: (f32, f32), width: f32, c: Rgb) {
         )
     }
 }
+// Taper each section around its bone, with rounded joints and an inset lit face.
+fn scaled(point: Point, factor: f32) -> Point {
+    Point::from_xy(point.x * factor, point.y * factor)
+}
+fn arm_segment(p: &mut Pixmap, start: Point, end: Point, r0: f32, r1: f32, color: Rgb) {
+    let axis = end - start;
+    let normal = scaled(
+        Point::from_xy(-axis.y, axis.x),
+        1. / axis.length().max(0.01),
+    );
+    let mut path = PathBuilder::new();
+    for (i, pt) in [
+        start + scaled(normal, r0),
+        end + scaled(normal, r1),
+        end - scaled(normal, r1),
+        start - scaled(normal, r0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if i == 0 {
+            path.move_to(pt.x, pt.y);
+        } else {
+            path.line_to(pt.x, pt.y);
+        }
+    }
+    path.close();
+    if let Some(path) = path.finish() {
+        p.fill_path(
+            &path,
+            &paint(color, 255),
+            FillRule::Winding,
+            scene_transform(p),
+            None,
+        );
+    }
+    disk(p, start.x, start.y, r0, color, 255);
+    disk(p, end.x, end.y, r1, color, 255);
+}
+
+fn draw_arm(p: &mut Pixmap, shoulder: Point, wrist: Point, side: f32, scale: f32, theme: &str) {
+    let reach = wrist - shoulder;
+    let bend = (reach.length() * 0.27).min(27. * scale);
+    let outward = scaled(
+        Point::from_xy(reach.y, -reach.x),
+        side * bend / reach.length().max(1.),
+    );
+    let elbow = shoulder + scaled(reach, 0.51) + outward;
+    let forearm = wrist - elbow;
+    let cuff = elbow + scaled(forearm, 0.22);
+    let (outline, skin, light, glove, seam) = match theme {
+        "chamber-chibi" => (
+            [50, 42, 50],
+            [199, 186, 182],
+            [249, 244, 230],
+            [207, 150, 109],
+            [252, 209, 108],
+        ),
+        "omen-chibi" => (
+            [23, 21, 37],
+            [58, 54, 79],
+            [95, 85, 118],
+            [54, 49, 76],
+            [142, 144, 183],
+        ),
+        "jett-chibi" => (
+            [21, 42, 52],
+            [221, 157, 132],
+            [255, 207, 179],
+            [39, 108, 133],
+            [143, 227, 232],
+        ),
+        _ => (
+            [46, 24, 48],
+            [173, 103, 88],
+            [224, 154, 124],
+            [66, 40, 82],
+            [182, 116, 193],
+        ),
+    };
+    for (a, b, r0, r1) in [(shoulder, elbow, 9., 6.8), (elbow, wrist, 6.8, 4.8)] {
+        arm_segment(p, a, b, r0 * scale, r1 * scale, outline);
+        arm_segment(p, a, b, (r0 - 1.1) * scale, (r1 - 1.) * scale, skin);
+    }
+    let lit = scaled(Point::from_xy(-1., -2.), scale);
+    arm_segment(
+        p,
+        shoulder + lit,
+        elbow + lit,
+        4.4 * scale,
+        2.8 * scale,
+        light,
+    );
+    arm_segment(p, cuff, wrist, 7.5 * scale, 5.3 * scale, outline);
+    arm_segment(p, cuff, wrist, 6.3 * scale, 4.3 * scale, glove);
+    arm_segment(
+        p,
+        cuff + lit,
+        elbow + scaled(forearm, 0.70) + lit,
+        2.1 * scale,
+        0.7 * scale,
+        seam,
+    );
+}
+
 fn blit(p: &mut Pixmap, img: &Pixmap, x: f32, y: f32, w: f32, h: f32) {
     let scale = scene_scale(p);
     let (x, y, w, h) = (x * scale, y * scale, w * scale, h * scale);
@@ -417,31 +532,39 @@ fn cap(p: &mut Pixmap, a: &Art, k: &Key, c: &Config, level: f32) {
             y + h - 9. + d,
             5.,
             1.5,
-            [219, 165, 230],
+            accent(&c.theme, [219, 165, 230], [155, 243, 250]),
             220,
         );
     }
     if c.show_labels {
         let legend = if compact && (skin == "movement" || level > 0.53) {
-            format!("ink_{}", k.label)
+            format!("ink_{}", k.legend)
         } else {
-            k.label.clone()
+            k.legend.clone()
         };
         label(
             p,
             a,
             &legend,
-            if compact && k.label.len() == 1 {
+            if compact && k.legend.len() == 1 {
                 x + 13.
             } else {
                 x + w / 2.
             },
             y + h / 2. + d - 1.,
-            a.glyphs.get(&k.label).map_or(1., |g| {
+            a.glyphs.get(&k.legend).map_or(1., |g| {
                 let scale = if compact { 1.35f32 } else { 0.96 };
                 scale.min((w - 5.) * g.height() as f32 / (24. * g.width() as f32))
             }),
         )
+    }
+}
+fn accent(theme: &str, reyna: Rgb, jett: Rgb) -> Rgb {
+    match theme {
+        "chamber-chibi" => [255, 205, 115],
+        "omen-chibi" => [123, 199, 255],
+        "jett-chibi" => jett,
+        _ => reyna,
     }
 }
 fn rgb(c: &Config, t: f32, pos: f32, impulse: f32) -> Rgb {
@@ -456,11 +579,22 @@ fn rgb(c: &Config, t: f32, pos: f32, impulse: f32) -> Rgb {
                 (n & 255) as f32,
             ]
         }
+        "reactive" if matches!(c.theme.as_str(), "chamber-chibi" | "omen-chibi") => {
+            accent(&c.theme, [0; 3], [0; 3]).map(|v| v as f32 * (0.48 + impulse * 0.52))
+        }
+        "reactive" if c.theme == "jett-chibi" => [
+            32. + 94. * impulse,
+            112. + 130. * impulse,
+            155. + 100. * impulse,
+        ],
         "reactive" => [
             80. + 140. * impulse,
             35. + 155. * impulse,
             125. + 125. * impulse,
         ],
+        _ if c.theme == "chamber-chibi" => [238., 172. + 26. * phase.sin(), 76.],
+        _ if c.theme == "omen-chibi" => [118. + 40. * phase.sin(), 143. + 42. * phase.cos(), 225.],
+        _ if c.theme == "jett-chibi" => [64. + 24. * phase.sin(), 192. + 36. * phase.cos(), 234.],
         _ => [171. + 62. * phase.sin(), 57. + 23. * phase.cos(), 233.],
     };
     for v in &mut col {
@@ -799,10 +933,19 @@ impl Renderer {
                 strip(p, x, 181., 1.5, 114., 0.7);
             }
         }
-        let cx = if c.layout == "gaming" {
-            w - 164.
+        let left = (
+            self.left.0,
+            self.left.1 + (1. - age(s.last_key.map(|v| v.1)) / 0.10).max(0.) * 4.,
+        );
+        let cx = ((left.0 + mx) * 0.5 + 9.).clamp(w * 0.38, w - 96.);
+        let fitted_head = matches!(
+            self.theme.as_str(),
+            "jett-chibi" | "omen-chibi" | "chamber-chibi"
+        );
+        let (dx, dy, hand_w, hand_h) = if c.layout == "gaming" {
+            (4., -23., 29., 28.)
         } else {
-            w - 232.
+            (-20., -26., 39., 38.)
         };
         let bob = (t * 2.4).sin() * 1.7;
         let scale = c.character_scale.clamp(0.55, 1.45);
@@ -815,6 +958,27 @@ impl Renderer {
                 (cy - 166. * scale).max(-10.),
                 182. * scale,
                 172. * scale,
+            );
+        }
+        let pressed = |i: usize| s.buttons[i] || age(s.last_button[i]) < 0.085;
+        let thumb = if pressed(3) {
+            -2.
+        } else if pressed(4) {
+            2.
+        } else {
+            0.
+        };
+        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
+        let left_wrist = Point::from_xy(left.0 + dx + hand_w * 0.79, left.1 + dy + hand_h * 0.10);
+        let right_wrist = Point::from_xy(mx - 19. + thumb + 13., my - 26.);
+        for (side, wrist) in [(-1., left_wrist), (1., right_wrist)] {
+            draw_arm(
+                p,
+                Point::from_xy(cx + side * 34. * scale, cy - 45. * scale),
+                wrist,
+                side,
+                scale,
+                &self.theme,
             );
         }
         blit(
@@ -839,9 +1003,13 @@ impl Renderer {
             "reyna_head_idle"
         };
         let head_img = &a.sprites[head];
-        let head_h = 119. * scale;
-        let head_w = 123. * scale;
-        let head_y = (cy - 151. * scale).max(1.);
+        let head_h = if fitted_head { 125. } else { 119. } * scale;
+        let head_w = if fitted_head {
+            head_h * head_img.width() as f32 / head_img.height() as f32
+        } else {
+            123. * scale
+        };
+        let head_y = (cy - if fitted_head { 158. } else { 151. } * scale).max(1.);
         let angle = delta[0].clamp(-1., 1.) * 6.;
         if angle.abs() < 0.35 {
             blit(p, head_img, cx - head_w / 2., head_y, head_w, head_h);
@@ -867,53 +1035,20 @@ impl Renderer {
                 None,
             );
         }
-        let left = (
-            self.left.0,
-            self.left.1 + (1. - age(s.last_key.map(|v| v.1)) / 0.10).max(0.) * 4.,
-        );
-        // The desk conceals the forearms. Show the shoulders behind its edge and
-        // articulated cuffs above the peripherals instead of stretching the limbs.
-        for side in [-1., 1.] {
-            let shoulder = (cx + side * 33. * scale, cy - 43. * scale);
-            let elbow = (cx + side * 49. * scale, cy - 10.);
-            line(p, shoulder, elbow, 15. * scale, [31, 21, 43]);
-            line(p, shoulder, elbow, 11. * scale, [181, 115, 103]);
-            line(
-                p,
-                (cx + side * 43. * scale, cy - 21.),
-                elbow,
-                13. * scale,
-                [58, 40, 74],
-            );
-        }
-        let (dx, dy, hand_w, hand_h) = if c.layout == "gaming" {
-            (4., -23., 29., 28.)
-        } else {
-            (-20., -26., 39., 38.)
-        };
         blit(
             p,
             &a.sprites["reyna_hand_left"],
-            left.0 + dx,
+            left.0 + dx + hand_w,
             left.1 + dy,
-            hand_w,
+            -hand_w,
             hand_h,
         );
-        let pressed = |i: usize| s.buttons[i] || age(s.last_button[i]) < 0.085;
         let hand = match (pressed(0), pressed(1)) {
             (true, true) => "reyna_hand_right_both",
             (true, false) => "reyna_hand_right_lmb",
             (false, true) => "reyna_hand_right_rmb",
             _ => "reyna_hand_right",
         };
-        let thumb = if pressed(3) {
-            -2.
-        } else if pressed(4) {
-            2.
-        } else {
-            0.
-        };
-        blit(p, &a.sprites["mouse"], mx - 24., my - 28., 48., 65.);
         blit(p, &a.sprites[hand], mx - 19. + thumb, my - 30., 39., 51.);
         for (i, x) in [(0, -8.), (1, 8.), (3, -18.), (4, -17.)] {
             if pressed(i) {
@@ -922,7 +1057,7 @@ impl Renderer {
                     mx + x,
                     my + if i == 4 { 3. } else { 13. },
                     3.,
-                    [255, 115, 250],
+                    accent(&c.theme, [255, 115, 250], [128, 241, 255]),
                     230,
                 )
             }
@@ -949,7 +1084,7 @@ impl Renderer {
                     left.0 + 18.,
                     left.1 - 19.,
                     r * orb,
-                    [225, 116, 255],
+                    accent(&c.theme, [225, 116, 255], [126, 228, 252]),
                     alpha,
                 )
             }
@@ -969,43 +1104,53 @@ impl Renderer {
             } else {
                 60.
             };
-            blit(p, &a.sprites["counter"], 9., 124., hud_width, 29.);
+            let hud_scale = ((cx - head_w * 0.5 - 17.) / hud_width).clamp(0.56, 1.);
+            let hud_x = |x: f32| 9. + (x - 9.) * hud_scale;
+            let hud_y = |y: f32| 68. + (y - 124.) * hud_scale;
+            blit(
+                p,
+                &a.sprites["counter"],
+                9.,
+                hud_y(124.),
+                hud_width * hud_scale,
+                29. * hud_scale,
+            );
             let mut x = 18.;
             if c.show_cps {
-                label(p, a, "CPS", x + 12., 138., 1.);
-                number(p, a, total, x + 34., 138., 1.35);
+                label(p, a, "CPS", hud_x(x + 12.), hud_y(138.), 1. * hud_scale);
+                number(p, a, total, hud_x(x + 34.), hud_y(138.), 1.35 * hud_scale);
                 for (offset, text, n) in [
                     (65., "L", rates[0]),
                     (92., "R", rates[1]),
                     (133., "PEAK", s.peak),
                 ] {
-                    label(p, a, text, x + offset, 138., 0.78);
+                    label(p, a, text, hud_x(x + offset), hud_y(138.), 0.78 * hud_scale);
                     number(
                         p,
                         a,
                         n,
-                        x + offset + if text == "PEAK" { 22. } else { 11. },
-                        138.,
-                        0.8,
+                        hud_x(x + offset + if text == "PEAK" { 22. } else { 11. }),
+                        hud_y(138.),
+                        0.8 * hud_scale,
                     )
                 }
                 for (i, &v) in self.history.iter().enumerate() {
                     let h = (v as f32 * 1.3).clamp(1., 16.);
                     rect(
                         p,
-                        x + 170. + i as f32 * 2.,
-                        147. - h,
-                        1.5,
-                        h,
-                        [197, 130, 255],
+                        hud_x(x + 170. + i as f32 * 2.),
+                        hud_y(147. - h),
+                        1.5 * hud_scale,
+                        h * hud_scale,
+                        accent(&c.theme, [197, 130, 255], [98, 227, 244]),
                         230,
                     )
                 }
                 x += 210.;
             }
             if c.show_kps {
-                label(p, a, "KPS", x + 12., 138., 0.9);
-                number(p, a, rates[2], x + 33., 138., 1.)
+                label(p, a, "KPS", hud_x(x + 12.), hud_y(138.), 0.9 * hud_scale);
+                number(p, a, rates[2], hud_x(x + 33.), hud_y(138.), 1. * hud_scale)
             }
         }
         if let Some((_, slot)) = &self.pending {
