@@ -246,8 +246,18 @@ const SWITCHES: [(&str, &str); 4] = [
     ("show_labels", "Key labels"),
     ("empress", "High-CPS character effect"),
 ];
+unsafe extern "C" fn check_update(_: Handle, _: Handle, _: Handle) -> bool {
+    reyna_core::update::launch(&base().join("../../data/obs-plugins/reyna-overlay"));
+    false
+}
 unsafe extern "C" fn properties(_: Handle) -> Handle {
     let p = obs_properties_create();
+    obs_properties_add_button(
+        p,
+        c"update".as_ptr(),
+        c"Check for plugin updates".as_ptr(),
+        check_update,
+    );
     list(
         p,
         "output",

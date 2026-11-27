@@ -1,5 +1,11 @@
 # Chibi Agent Overlay
 
+Download the desktop or OBS ZIP from the [latest Windows release](https://github.com/jeelnadaa/obs-keyboard-overlay/releases/latest). Extract the whole package, including the updater and version file.
+
+To update the desktop app, choose **Check for updates** in the tray menu. For OBS, open the source properties and choose **Check for plugin updates**. The updater checks the installed version, asks before downloading the matching ZIP, verifies its SHA-256 against GitHub, and asks you to close the host before installing. Open the host again after installation. Windows may request administrator permission for a Program Files installation. Existing installations from before the updater was added need one manual ZIP upgrade.
+
+Each new first-parent commit pushed to `main` gets a stable release after its Windows tests and build pass. The release version is `0.1.N`, where N is the mainline commit count. Release tags point to the exact source revision. A manual workflow run retries the selected main revision.
+
 A native Windows x64 keyboard and mouse overlay with a standalone desktop host and an OBS Studio 33 source. Both use the same layered character art, keyboard layout, input state and renderer.
 
 ## Run

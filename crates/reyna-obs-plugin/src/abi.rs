@@ -43,6 +43,12 @@ pub struct SourceInfo {
 #[link(name = "obs", kind = "raw-dylib")]
 extern "C" {
     pub fn obs_register_source_s(info: *const SourceInfo, size: usize);
+    pub fn obs_properties_add_button(
+        p: Handle,
+        key: Str,
+        label: Str,
+        callback: unsafe extern "C" fn(Handle, Handle, Handle) -> bool,
+    ) -> Handle;
     pub fn obs_properties_create() -> Handle;
     pub fn obs_properties_add_list(p: Handle, key: Str, label: Str, kind: i32, fmt: i32) -> Handle;
     pub fn obs_property_list_add_string(p: Handle, label: Str, value: Str) -> usize;

@@ -355,6 +355,7 @@ unsafe fn menu(h: HWND, c: &Config, edit: bool, characters: &[(String, String)])
     item(m, 3, "Start with Windows", startup(None));
     item(m, 6, "Adjust size and opacity…", false);
     item(m, 4, "Open config.json", false);
+    item(m, 7, "Check for updates", false);
     item(m, 5, "Exit", false);
     let mut pt = zeroed();
     GetCursorPos(&mut pt);
@@ -722,6 +723,10 @@ pub(crate) unsafe fn run(base: &Path, mirror: Option<&crate::MirrorState>) -> Re
                         continue;
                     }
                     5 => break,
+                    7 => {
+                        reyna_core::update::launch(base);
+                        continue;
+                    }
                     6 => {
                         sliders(h, c, inst);
                         continue;

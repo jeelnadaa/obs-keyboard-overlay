@@ -1,4 +1,5 @@
-param([string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'))
+param([string]$OutputDirectory = (Join-Path $PSScriptRoot '..\dist'),
+      [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '0.1.0')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Push-Location $root
@@ -15,6 +16,8 @@ try {
     foreach ($dest in $desktop,$data) {
         Copy-Item assets $dest -Recurse -Force
         Copy-Item config.default.json $dest -Force
+        Copy-Item scripts/update-overlay.ps1 $dest -Force
+        Set-Content -LiteralPath (Join-Path $dest version.txt) -Value $Version -Encoding ascii
     }
     Copy-Item README.md $desktop -Force
     Compress-Archive -Path "$desktop\*" -DestinationPath (Join-Path $OutputDirectory 'reyna-desktop.zip') -Force

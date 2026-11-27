@@ -1,0 +1,52 @@
+name: Release Windows overlays
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+concurrency:
+  group: stable-overlay-releases
+  queue: max
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and publish each new mainline revision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then exit 1; fi
+          revisions=("$GITHUB_SHA")
+          if [[ -n "$BEFORE" && "$BEFORE" != 0000000000000000000000000000000000000000 ]]; then
+            mapfile -t revisions < <(git rev-list --first-parent --reverse "$BEFORE..$GITHUB_SHA")
+          fi
+          for sha in "${revisions[@]}"; do
+            # Earlier commits in the first rollout precede release support.
+            if ! git cat-file -e "$sha:scripts/update-overlay.ps1" 2>/dev/null; then continue; fi
+            git checkout --detach "$sha"
+            patch=$(git rev-list --first-parent --count HEAD)
+            version="0.1.$patch"
+            tag="v$version"
+            state=$(gh release list --limit 1000 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
+            if [[ "$state" == false ]]; then continue; fi
+            cargo test --locked --workspace
+            out="target/release-packages/$version"
+            pwsh -NoProfile -File scripts/package-release.ps1 -Version "$version" -OutputDirectory "$out"
+            if [[ -z "$state" ]]; then
+              gh release create "$tag" --draft --target "$sha" --title "Chibi Agent Overlay $tag" --generate-notes
+            fi
+            gh release upload "$tag" "$out/reyna-desktop.zip" "$out/reyna-obs-plugin.zip" --clobber
+            latest=$(gh release list --limit 1000 --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
+            promote=true
+            if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$tag" | sort -V | tail -1)" != "$tag" ]]; then promote=false; fi
+            gh release edit "$tag" --draft=false --latest="$promote"
+          done
